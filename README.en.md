@@ -1,0 +1,109 @@
+# dsh-compaction-tuner
+
+English | [中文](README.md)
+
+A settings-page plugin for DeepSeek Harness (DSH) **automatic context compaction**: set the trigger point and retained-tail size as **percentages** of each model's window, choose which agent presets to apply them to, and optionally give specific models a **fixed trigger token count**.
+
+## Features
+
+- **Trigger (%)** — compact when context usage reaches this share of the model window (default 80, matching DSH's native setting; 30–95).
+- **Retained tail (%)** — share of the window kept verbatim after a compaction (default 16; 4–40; must be below the trigger).
+- **Presets** — tick one or more presets (Standard, Chat, PTC, Minimal, Creator, plus your own). "Select all" ticks all editable presets. Default: only `standard`.
+- **Fixed trigger per model (tokens)** — give an exact `provider + model` a trigger token count (e.g. `512000` for a 1M-window model); each rule can also set its own retained percentage, or leave it blank to inherit the global value. Models without a rule keep using the global percentage.
+- **Status feedback** — the page shows each rule's host-side result: active at about X tokens, clamped by the engine to about X tokens, not applied (with a reason), or temporarily unresolved. Invalid global percentages and a corrupted rule table are also reported instead of failing silently.
+- **Automatic list refresh** — model catalog and preset list refresh on provider/model/credential/settings changes and connection reset; a Retry button appears when loading fails.
+- Values are written into the selected presets' `compaction-basic` entry as `thresholdRatio` / `retainRatio` / `modelPolicies`; all other keys and `!!js` expressions are preserved.
+
+Fixed-token conversion: `thresholdRatio = (tokens + 0.5) / window`, so `floor(W × ratio)` reproduces the typed token count exactly. The window comes from `ctx.llm.resolveModelInfo(provider, model)`. If the target exceeds the engine capacity, the effective trigger is clamped to `min(tokens, W − output reservation − 65536)` and the page reports the actual trigger.
+
+## Relation to similar plugins
+
+Several compaction-threshold plugins exist in the community (for example `Lixxcn/dsh-compaction-ratio`, `theTd/dsh-compaction-thresholds`, `xlcg10086/dsh-compact-threshold`, `zveryga5/dsh-compaction-slider`, `saul-dsh/dsh-compaction-control`, `ElioFanyu/dsh-compaction-control`, `JiewiW/dsh-compaction-settings`). This plugin focuses on:
+
+- per-model fixed trigger tokens in addition to global trigger/retain percentages (unlisted models fall back to the global percentage);
+- multi-preset selection;
+- per-rule status feedback (active / clamped with the effective value / not applied with a reason);
+- edge-case handling: a temporary model lookup failure keeps the previously written policy, a conflicting `retainTokens` is cleaned up, a corrupted rule table is not treated as empty, and disabled/inactive presets are skipped.
+
+## Install
+
+Requires DSH `>=0.3.0-rc.1 <0.4.0-0`.
+
+From GitHub (once published):
+
+```shell
+dsh plugin --profile web add github:ly1311320101/dsh-compaction-tuner
+```
+
+From npm (once published):
+
+```shell
+dsh plugin --profile web add dsh-compaction-tuner
+```
+
+From a local tarball or checkout:
+
+```shell
+dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.0.tgz
+# or the unpacked source directory:
+dsh plugin --profile web add /path/to/dsh-compaction-tuner
+# then restart DSH
+```
+
+After installation, open **Settings → Compaction thresholds** (also available under **Sidebar → Plugins → Compaction thresholds**) and press **Save**.
+
+## Usage
+
+1. Fill in **Trigger (%)** and **Retained tail (%)** (no percent sign needed).
+2. Under **Presets**, tick one or more presets. Presets not editable from this page are marked and disabled.
+3. Under **Fixed trigger per model**, models are listed by provider; tick a model to add a rule and fill in its trigger tokens (and optionally retained percentage). Use the manual section for models missing from the catalog. A ticked model without a trigger token stays inactive and falls back to the global percentage.
+4. Press **Save**. The host reconciles every **1.5 s** and writes the selected presets; the page polls host status every **2.5 s** (up to about 4 s after saving).
+5. **When it takes effect:** changes apply to **new or reloaded** sessions — including old sessions restored after a DSH restart. Live sessions in the current process stay on the preset revision they started with; their subagents follow the parent's revision.
+
+Math: trigger ≈ `min(window × trigger%, window − output reservation − 65536)`, retained tail ≈ `(window − output reservation) × retained%`. With defaults **80/16**, a 1,048,576-token window triggers at about **838,860** tokens and retains about **167,772** tokens verbatim plus a summary; a 1,000,000-token window gives 800,000 / 160,000. Fixed-rule example: `512000` on a 1M window triggers at about 512k; with the default global 16%, retention is about **167,772** tokens (actually computed as `(window − output reservation) × 16%`, so slightly less).
+
+## How it works (short)
+
+- The settings page writes its own volatile namespace; the host projects values into preset rows through `ctx.configEditor.edit()` (the browser cannot edit agent-preset rows directly).
+- Projection runs on a 1.5 s reconcile timer (a settings save happens inside its own HMR transaction; an edit started from that transaction is rejected as nested). The page's 2.5 s status poll is read-only.
+- Values are validated against `compaction-basic` rules (`0 < retainRatio < thresholdRatio ≤ 1`) and the engine capacity cap before writing. A rule that the backend rejects is reported once and skipped; a rule whose model cannot be resolved right now keeps its previous policy and is marked unresolved.
+- Fixed rules read each model's window through `ctx.llm.resolveModelInfo()`, so changing a window (for example with a context-length plugin) recalculates the policy on the next reconcile.
+
+## Known limitations
+
+- Each managed preset gets a full override declaration in the profile patch. When a DSH update changes shipped presets' plugin lists, the old override still carries the old list; delete that preset's override block (`- id: preset-xxx`) and restart so the shipped definition returns, then the plugin rewrites it with the new list.
+- `modelPolicies` is owned by this plugin: it is rebuilt from the rule table (removed when empty), so handwritten policies for models not in the table are replaced. Extra keys on a matching model policy (`headroomTokens`, `summarizationModel`, …) are kept; only trigger/retention keys are managed.
+- Writing `retainRatio` removes a conflicting `retainTokens` in the same row (the engine forbids both).
+- The engine still clamps the trigger to `window − output reservation − 65536`.
+- Rules match `provider + model` exactly; switching provider with the same model id needs another rule.
+- Models absent from the routed catalog can be added manually.
+- Presets the host cannot edit (for example declared in a nested Include) are marked read-only and cannot be ticked.
+- Unticking a preset only stops updating it; previously written values are not reverted automatically. Delete that preset's override block and restart to restore defaults.
+- Default preset selection is `standard`; tick all (or Select all) and save to apply everywhere.
+
+## Development and tests
+
+Requires Node `>=22.19` (or `>=24`).
+
+```shell
+npm install
+npm test
+```
+
+Three suites: `test/policy.test.mjs` (pure logic), `test/host.test.mjs` (reconcile/projection with in-memory stubs), and `test/client.test.mjs` (client bundle bootstrap and field parsing).
+
+## Uninstall
+
+Disable/remove the `compaction-ratio` row in DSH's plugin manager, or remove the dependency and bundle entry from the profile configuration. Optionally delete the written `thresholdRatio` / `retainRatio` / `modelPolicies` from each preset's `compaction-basic` to restore defaults 0.8 / 0.16.
+
+## Files
+
+| Path | Purpose |
+|---|---|
+| `lib/index.js` | Host half: volatile config, reconcile timer, fixed-token resolution and projection |
+| `lib/policy.js` | Pure logic: validation, preset rewrite, rule parsing, trigger math |
+| `lib/client.js` | Browser half: settings page (preset checkboxes, fixed-rule table) |
+| `cordis.patch.yml` | Bundle patch: inserts the `compaction-ratio` row (package `dsh-compaction-tuner`) |
+| `test/` | Unit tests (policy / host / client) |
+
+MIT License.

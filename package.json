@@ -1,0 +1,62 @@
+{
+  "name": "dsh-compaction-tuner",
+  "version": "0.4.0",
+  "description": "给 DSH 的上下文自动压缩加设置页：按百分比设触发阈值与保留比例，勾选生效预设，并可给指定模型填固定触发 token",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "compaction",
+    "context-window",
+    "settings"
+  ],
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.1.0 <4.3.0",
+    "@deepseek-ai/schemastery": ">=3.19.0 <3.21.0"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "LICENSE"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "@deepseek-ai/schemastery": "^3.20.0"
+  },
+  "scripts": {
+    "test": "node test/policy.test.mjs && node test/host.test.mjs && node test/client.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ly1311320101/dsh-compaction-tuner.git"
+  },
+  "homepage": "https://github.com/ly1311320101/dsh-compaction-tuner#readme",
+  "bugs": {
+    "url": "https://github.com/ly1311320101/dsh-compaction-tuner/issues"
+  }
+}

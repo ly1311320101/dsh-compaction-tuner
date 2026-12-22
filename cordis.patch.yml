@@ -1,0 +1,5 @@
+# 压缩阈值设置页：把「触发阈值% / 保留比例%」以及按模型固定触发 token 规则投影到每个 agent 预设的 compaction-basic。
+# 宿主半侧在激活后用 1.5s 对账循环经 configEditor.edit() 写入预设行；浏览器半侧负责设置表单。
+- insert:
+    - id: compaction-ratio
+      name: dsh-compaction-tuner
