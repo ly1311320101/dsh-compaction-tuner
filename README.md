@@ -14,7 +14,7 @@
 - **列表自动刷新**：模型目录、预设列表会在 provider/模型/凭据/设置变化或连接重置后自动刷新；读取失败时页面上有「重试」按钮。
 - 保存后，插件把值写入所选预设里 `compaction-basic` 的 `thresholdRatio` / `retainRatio` / `modelPolicies`；其它键与 `!!js` 表达式原样保留。
 
-固定 token 的换算：`thresholdRatio = (tokens + 0.5) / 模型窗口`（这样 `floor(W × ratio)` 精确等于你填的 token 数）；窗口由 `ctx.llm.resolveModelInfo(provider, model)` 实时读取。如果填的 token 超过引擎上限，实际触发点会被钳制在 `min(tokens, W − 输出预留 − 65536)`，设置页会显示实际触发点。
+固定 token 的换算：`thresholdRatio = (tokens + 0.5) / 模型窗口`（这样 `floor(W × ratio)` 精确等于你填的 token 数）；窗口由 `ctx.llm.resolveModelInfo(provider, model)` 读取（结果有缓存，见“工作原理”）。如果填的 token 超过引擎上限，实际触发点会被钳制在 `min(tokens, W − 输出预留 − 65536)`，设置页会显示实际触发点。
 
 ## 与同类插件的区别
 
@@ -45,7 +45,7 @@ dsh plugin --profile web add dsh-compaction-tuner
 
 ```shell
 # 1) 把 tgz 和/或整个文件夹拷到设备上任意位置，例如 /Download
-dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.0.tgz
+dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.1.tgz
 # 也可以安装解压后的源码目录：
 dsh plugin --profile web add /path/to/dsh-compaction-tuner
 # 2) 重启 DSH（或下次启动）生效
@@ -67,8 +67,9 @@ dsh plugin --profile web add /path/to/dsh-compaction-tuner
 
 - 浏览器不能直接写 agent-preset 行（其 Config 无 volatile 字段），所以插件用两跳：设置页写自己的 volatile 命名空间 → 宿主用 `ctx.configEditor.edit()` 投影到预设行。
 - 投影走 1.5 秒定时对账（settings 保存发生在自己的 HMR 事务里，从该事务里发起的 `configEditor.edit()` 会被 HMR 重入保护拒绝）；设置页另有 2.5 秒一次的状态轮询（只读宿主状态接口，不写配置）。
+- 模型窗口解析结果按「规则表 + 全局保留比例」缓存：正常情况下复用 60 秒；存在未解析规则（适配器未就绪/无窗口）时 10 秒重试；规则或全局保留比例改变、收到模型/适配器/设置文档变化事件时立即失效缓存。
 - 写入前按 `compaction-basic` 规则校验：`0 < retainRatio < thresholdRatio ≤ 1`，并按引擎算法核对容量上限。固定规则里如果保留比例 ≥ 触发比例或 tokens ≥ 窗口，该条记为「未生效」并日志提示一次，其余规则照常生效；如果模型读取失败或暂时没有窗口，该条记为「暂未生效」并**保留之前已写入的 policy**（不会被误删），恢复后自动继续生效。
-- 固定规则通过 `ctx.llm.resolveModelInfo()` 读取当前模型窗口，所以用 `dsh-context-length` 之类的插件改了窗口后，下一次对账会按新窗口重新换算；若新窗口小于该模型的固定 token，规则会显示「暂未生效」，需要调整 token 或窗口。
+- 固定规则通过 `ctx.llm.resolveModelInfo()` 读取当前模型窗口，所以用 `dsh-context-length` 之类的插件改了窗口后，会在收到模型/适配器/设置文档变化事件时（或最多约 60 秒后）按新窗口重新换算；若新窗口小于该模型的固定 token，规则会显示「暂未生效」，需要调整 token 或窗口。
 
 ## 已知限制
 

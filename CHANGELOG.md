@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Cache model-window resolution (`ctx.llm.resolveModelInfo`) between reconcile ticks: 60 seconds for a successful pass, 10 seconds while any rule is unresolved. The cache is invalidated when the rule table or global retain percentage changes, and on `llm/adapters-updated`, `llm/models-updated`, and `settings/document-updated` events.
+- Clear the per-instance warning set when the configuration changes, so a warning can appear again for a new configuration.
+
 ## 0.4.0
 
 - Renamed the package/project to **dsh-compaction-tuner** (the npm name `dsh-compaction-ratio` was already taken by another project). Internal ids (`compaction-ratio` row/settings namespace) are unchanged, so existing profile settings keep working.

@@ -14,7 +14,7 @@ A settings-page plugin for DeepSeek Harness (DSH) **automatic context compaction
 - **Automatic list refresh** — model catalog and preset list refresh on provider/model/credential/settings changes and connection reset; a Retry button appears when loading fails.
 - Values are written into the selected presets' `compaction-basic` entry as `thresholdRatio` / `retainRatio` / `modelPolicies`; all other keys and `!!js` expressions are preserved.
 
-Fixed-token conversion: `thresholdRatio = (tokens + 0.5) / window`, so `floor(W × ratio)` reproduces the typed token count exactly. The window comes from `ctx.llm.resolveModelInfo(provider, model)`. If the target exceeds the engine capacity, the effective trigger is clamped to `min(tokens, W − output reservation − 65536)` and the page reports the actual trigger.
+Fixed-token conversion: `thresholdRatio = (tokens + 0.5) / window`, so `floor(W × ratio)` reproduces the typed token count exactly. The window comes from `ctx.llm.resolveModelInfo(provider, model)` (cached; see How it works). If the target exceeds the engine capacity, the effective trigger is clamped to `min(tokens, W − output reservation − 65536)` and the page reports the actual trigger.
 
 ## Relation to similar plugins
 
@@ -44,7 +44,7 @@ dsh plugin --profile web add dsh-compaction-tuner
 From a local tarball or checkout:
 
 ```shell
-dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.0.tgz
+dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.1.tgz
 # or the unpacked source directory:
 dsh plugin --profile web add /path/to/dsh-compaction-tuner
 # then restart DSH
@@ -67,7 +67,7 @@ Math: trigger ≈ `min(window × trigger%, window − output reservation − 655
 - The settings page writes its own volatile namespace; the host projects values into preset rows through `ctx.configEditor.edit()` (the browser cannot edit agent-preset rows directly).
 - Projection runs on a 1.5 s reconcile timer (a settings save happens inside its own HMR transaction; an edit started from that transaction is rejected as nested). The page's 2.5 s status poll is read-only.
 - Values are validated against `compaction-basic` rules (`0 < retainRatio < thresholdRatio ≤ 1`) and the engine capacity cap before writing. A rule that the backend rejects is reported once and skipped; a rule whose model cannot be resolved right now keeps its previous policy and is marked unresolved.
-- Fixed rules read each model's window through `ctx.llm.resolveModelInfo()`, so changing a window (for example with a context-length plugin) recalculates the policy on the next reconcile.
+- Fixed rules read each model's window through `ctx.llm.resolveModelInfo()`; results are cached for 60 seconds (10 seconds while any rule is unresolved) and invalidated immediately when the rule table or global retain percentage changes, or on model/adapter/settings-document events. Changing a window (for example with a context-length plugin) therefore recalculates the policy on the next invalidated reconcile or after at most about 60 seconds.
 
 ## Known limitations
 

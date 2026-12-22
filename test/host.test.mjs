@@ -157,9 +157,11 @@ test('a temporary model lookup failure keeps the previously written fixed rule',
   assert.equal(writes.length, 1)
   assert.deepEqual(writes[0].config.modelPolicies.map(p => p.model), ['m'])
   fail = true
+  state.modelCache = null
   await reconcile(ctx, config, state)
   assert.equal(writes.length, 1, 'no rewrite while the lookup is failing')
   fail = false
+  state.modelCache = null
   await reconcile(ctx, config, state)
   assert.equal(writes.length, 1, 'unchanged after recovery')
 })
@@ -241,6 +243,7 @@ test('a global change while a lookup is failing keeps that rule policy', async (
   await reconcile(harnessed.ctx, harnessed.config, harnessed.state)
   assert.equal(harnessed.writes.length, 1)
   fail = true
+  harnessed.state.modelCache = null
   harnessed.config.thresholdPercent = { get: () => 80 }
   await reconcile(harnessed.ctx, harnessed.config, harnessed.state)
   assert.equal(harnessed.writes.length, 2)
@@ -329,4 +332,74 @@ test('inactive or disabled preset rows are skipped and excluded from editablePre
   await reconcile(ctx, config, state)
   assert.deepEqual(writes.map(write => write.id), ['preset-standard'])
   assert.deepEqual(state.editablePresets, ['standard'])
+})
+
+test('model resolution is cached across ticks and invalidated by cache expiry', async () => {
+  const entries = [presetEntry('preset-standard')]
+  let calls = 0
+  const llm = {
+    resolveModelInfo: async (provider, model) => {
+      calls += 1
+      return { provider, id: model, name: model, context: { contextWindow: 1048576 }, defaultMaxTokens: 64000 }
+    },
+  }
+  const rules = JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 512000 }])
+  const { ctx, config, state, writes } = harness({ entries, modelRulesText: rules, llm })
+  await reconcile(ctx, config, state)
+  assert.equal(calls, 1)
+  assert.equal(writes.length, 1)
+  await reconcile(ctx, config, state)
+  assert.equal(calls, 1, 'second tick reuses the cached resolution')
+  assert.equal(writes.length, 1)
+  state.modelCache.expiresAt = Date.now() - 1
+  await reconcile(ctx, config, state)
+  assert.equal(calls, 2, 'expired cache triggers a fresh resolution')
+  assert.equal(writes.length, 1, 'same values, no extra write')
+})
+
+test('changing a rule or the global retain percentage re-resolves models', async () => {
+  const entries = [presetEntry('preset-standard')]
+  let calls = 0
+  const llm = {
+    resolveModelInfo: async (provider, model) => {
+      calls += 1
+      return { provider, id: model, name: model, context: { contextWindow: 1048576 }, defaultMaxTokens: 64000 }
+    },
+  }
+  const initial = JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 512000 }])
+  const h = harness({ entries, modelRulesText: initial, llm })
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(calls, 1)
+  h.config.modelRulesText = { get: () => JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 400000 }]) }
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(calls, 2, 'rule change re-resolves')
+  h.config.retainPercent = { get: () => 10 }
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(calls, 3, 'global retain change re-resolves for inheritance')
+})
+
+test('unresolved rules use the shorter retry window', async () => {
+  const entries = [presetEntry('preset-standard')]
+  const llm = {
+    resolveModelInfo: async (provider, model) => ({ provider, id: model, name: model, context: undefined }),
+  }
+  const rules = JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 512000 }])
+  const { ctx, config, state } = harness({ entries, modelRulesText: rules, llm })
+  const before = Date.now()
+  await reconcile(ctx, config, state)
+  const ttl = state.modelCache.expiresAt - before
+  assert.ok(ttl <= 10_500, `expected the short retry window, got ${ttl}`)
+})
+
+test('a warning can reappear after the configuration changes', async () => {
+  const entries = [presetEntry('preset-standard')]
+  const h = harness({ entries, threshold: 20 })
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(h.warnings.length, 1)
+  h.config.thresholdPercent = { get: () => 80 }
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(h.warnings.length, 1, 'a valid configuration emits no warning')
+  h.config.thresholdPercent = { get: () => 20 }
+  await reconcile(h.ctx, h.config, h.state)
+  assert.equal(h.warnings.length, 2, 'the same warning is emitted again for the new configuration')
 })

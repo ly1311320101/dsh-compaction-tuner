@@ -1,6 +1,6 @@
 {
   "name": "dsh-compaction-tuner",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "给 DSH 的上下文自动压缩加设置页：按百分比设触发阈值与保留比例，勾选生效预设，并可给指定模型填固定触发 token",
   "type": "module",
   "main": "lib/index.js",
