@@ -29,13 +29,13 @@
 
 支持 DSH `>=0.3.0-rc.1 <0.4.0-0`。
 
-从 GitHub 安装（发布后）：
+从 npm 安装（推荐）：
 
 ```shell
 dsh plugin --profile web add github:ly1311320101/dsh-compaction-tuner
 ```
 
-从 npm 安装（发布后）：
+从 GitHub 安装：
 
 ```shell
 dsh plugin --profile web add dsh-compaction-tuner
@@ -50,6 +50,8 @@ dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.1.tgz
 dsh plugin --profile web add /path/to/dsh-compaction-tuner
 # 2) 重启 DSH（或下次启动）生效
 ```
+
+用 npm 安装的插件会在详情页显示「版本」区块（检查更新 / 已是最新版本），以后可直接在页面里更新。
 
 安装成功后，打开 **设置 → 压缩阈值**（也在 侧栏 → 插件 → 压缩阈值 里有同一页）即可设置；改完点「保存」。
 

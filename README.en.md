@@ -29,13 +29,13 @@ Several compaction-threshold plugins exist in the community (for example `Lixxcn
 
 Requires DSH `>=0.3.0-rc.1 <0.4.0-0`.
 
-From GitHub (once published):
+From GitHub:
 
 ```shell
 dsh plugin --profile web add github:ly1311320101/dsh-compaction-tuner
 ```
 
-From npm (once published):
+From npm (recommended):
 
 ```shell
 dsh plugin --profile web add dsh-compaction-tuner
@@ -49,6 +49,8 @@ dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.1.tgz
 dsh plugin --profile web add /path/to/dsh-compaction-tuner
 # then restart DSH
 ```
+
+An npm-installed plugin shows a version block on its detail page (Check for updates / Up to date), so later releases can be updated in place.
 
 After installation, open **Settings → Compaction thresholds** (also available under **Sidebar → Plugins → Compaction thresholds**) and press **Save**.
 
