@@ -108,4 +108,6 @@ Disable/remove the `compaction-ratio` row in DSH's plugin manager, or remove the
 | `cordis.patch.yml` | Bundle patch: inserts the `compaction-ratio` row (package `dsh-compaction-tuner`) |
 | `test/` | Unit tests (policy / host / client) |
 
+Maintainers: see [HANDOVER.md](HANDOVER.md) (accounts, releases, switching devices, and DSH upgrade notes).
+
 MIT License.

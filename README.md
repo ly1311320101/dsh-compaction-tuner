@@ -110,4 +110,6 @@ npm test
 | `cordis.patch.yml` | bundle patch：插入 `compaction-ratio` 行（包名 `dsh-compaction-tuner`） |
 | `test/` | 单元测试（policy / host / client 三套） |
 
+维护者请看 [HANDOVER.md](HANDOVER.md)（账号、发版、设备切换与 DSH 升级流程）。
+
 MIT License.
