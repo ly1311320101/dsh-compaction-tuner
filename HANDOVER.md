@@ -8,12 +8,12 @@
 | 项目 | 地址 / 位置 |
 |---|---|
 | 插件仓库 | https://github.com/ly1311320101/dsh-compaction-tuner |
-| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （当前 `0.4.1`） |
+| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （已发布 `0.4.1`；`0.5.0` 待发布） |
 | GitHub Release | https://github.com/ly1311320101/dsh-compaction-tuner/releases （`v0.4.1` 带安装包） |
 | 插件市场条目 | `awesome-dsh-plugin/awesome-dsh-plugin` 仓库的 `data/plugins/ly1311320101__dsh-compaction-tuner.yml`（PR #25888 已合并） |
 | GitHub 账号 | `ly1311320101`（邮箱 `417905646@qq.com`） |
 | npm 账号 | `ly1311320101`（同一邮箱） |
-| 当前插件版本 | `0.4.1` |
+| 当前插件版本 | `0.5.0`（本地开发版，已适配 DSH `0.4.0-rc.1`；npm 最新仍是 `0.4.1`） |
 | 用户（手机）当前配置 | 触发 **70%**、保留 **15%**、预设：standard,chat,ptc,minimal,cordis（**不要擅自改动**；代码默认是 80/16） |
 
 ## 1. 账号与凭据（只写在设备上，不进仓库）
@@ -49,7 +49,7 @@
 | `CHANGELOG.md` | 版本变更记录 |
 
 - 内部行 id 与设置命名空间仍是 `compaction-ratio`（历史原因），**改了会丢失用户已保存配置**，保持不动。
-- `package.json` 兼容范围：`engines.dsh: >=0.3.0-rc.1 <0.4.0-0`（已验证包含 `0.3.0-rc.5`）。
+- `package.json` 兼容范围：`engines.dsh: >=0.3.0-rc.1`（**不设上限**；已验证包含 `0.3.0-rc.5`、`0.4.0-rc.1`；DSH 用 `semver.satisfies(..., { includePrerelease: true })` 判定，所以预发布版也匹配）。
 - npm 的 `files` 只包含 `lib`、`cordis.patch.yml`、`README*.md`、`LICENSE`；图标不在 npm 包里，靠 GitHub 链接。
 
 ## 3. 开发环境
@@ -100,7 +100,7 @@ npm test
    ```shell
    node --check lib/index.js && node --check lib/client.js && node --check lib/policy.js
    ```
-4. 跑测试：`npm test`（当前 14 + 19 + 5 = 38 项，新增测试后数量会变；必须全部通过）
+4. 跑测试：`npm test`（当前 16 + 21 + 5 = 42 项，新增测试后数量会变；必须全部通过）
 5. 需要的话在 DSH 里刷新页面/重启验证
 6. 提交并推送：
    ```shell
@@ -139,17 +139,17 @@ npm test
 
 > 发布后用户侧：npm 安装的插件在 DSH 插件详情页会出现「版本 / 检查更新 / 已是最新版本」，点更新即可。GitHub 或本地 tgz 安装的**不显示**该区块。
 
-## 6. DSH 升级时（例如 0.3.0-rc.4 → rc.5）
+## 6. DSH 升级时（例如 0.3.0-rc.5 → 0.4.0-rc.1）
 
 1. 看官方 Release Notes：https://github.com/deepseek-ai/deepseek-harness/releases
    以及对比页：`https://github.com/deepseek-ai/deepseek-harness/compare/dsh-v旧版本...dsh-v新版本`
 2. 关注这些接口是否变化：`compaction-basic` 的配置校验（`thresholdRatio`/`retainRatio`/`retainTokens`/`modelPolicies`）、`configEditor.edit`、`agent-preset` 结构、settings 的 `whileServed`、客户端 slot（`plugins.item`、`settings.section`）、`ctx.remote`、`ctx.llm.resolveModelInfo`。
-3. 确认 `engines.dsh` 是否覆盖新版本。本插件当前是 `>=0.3.0-rc.1 <0.4.0-0`：
-   - `0.3.0-rc.5`、`0.3.0` 都满足；
-   - `0.4.0-alpha.1` 不满足（超出范围，市场会标不兼容）。只有在**实际测试过**新版本后才放宽范围。
-   - 可用 DSH 自带的 semver 校验（路径随版本，示例）：
+3. 确认 `engines.dsh` 是否覆盖新版本。本插件从 0.5.0 起是 **`>=0.3.0-rc.1`（不设上限）**，按用户要求大版本升级后不再直接挡住启用：
+   - 注意：**默认 semver 规则下 `>=0.3.0-rc.1` 不匹配 `0.4.0-rc.1`**（prerelease 规则），但 DSH 的兼容检查用 `includePrerelease: true`，实测 `0.4.0-rc.1`、`0.5.0-rc.1`、`1.0.0-rc.1` 都匹配；
+   - 若 DSH 以后改了 semver 校验方式，以实际运行结果为准；
+   - 自测可用（路径随版本/设备变化）：
      ```shell
-     node -e "const s=require('/data/data/com.dsharnessmobile.shell/files/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/semver'); console.log(s.satisfies('0.3.0-rc.5','>=0.3.0-rc.1 <0.4.0-0'))"
+     node -e "const s=require('semver'); console.log(s.satisfies('0.4.0-rc.1','>=0.3.0-rc.1',{includePrerelease:true}))"
      ```
 4. 升级后在自己的 DSH 里验证：设置 → 压缩阈值能打开、保存、状态显示正常。
 5. 若 rc 改动了相关接口：改代码 → 跑测试（必要时补测试）→ 升版本发布（第 5 节）→ 同步更新 README 的兼容说明与 `engines.dsh`。
@@ -157,6 +157,14 @@ npm test
 
 ### 已核对过的事实
 
+- **`0.4.0-rc.1`（2026-12-27 适配，插件 0.5.0）**：
+  - `compaction-basic` 压力触发公式改为 `floor(min(W × thresholdRatio, W − headroomTokens))`，**不再扣请求输出上限**；默认 `thresholdRatio = 0.9`、`headroomTokens = 32768`（旧默认 65536）。`modelPolicies` 的固定 token 规则上限随之变成 `min(W, W − headroomTokens)`；`W − 输出预留` 只影响 `retainTail` 尾部预算。
+  - **`retainTail` 默认 `false`；`retainRatio` / `retainTokens` 只有在 `retainTail: true` 时才生效**。不写 `retainTail: true` 时引擎改用 `quoteRatio .16 / quoteTokens 32768` 引用近期对话。插件现在写 `retainTail: true`，`matchesRatios` 把缺 `retainTail: true` 的旧配置视为过期并重写。
+  - **`compactionRetries` 已删除**，未知键会让配置加载失败。插件现在从顶层配置和 `modelPolicies` 里清理它，也清理 `modelPolicies` 里显式覆盖的 `retainTail`（统一继承全局 `true`）。
+  - **HMR 事务上下文（0.5.0 实装时踩到的坑）**：DSH 0.4 的 `dsh-hmr` 用 `AsyncLocalStorage` 包住插件重载（`runExclusive` 拒绝嵌套）；在 `apply` 里用 `setInterval/setTimeout` 建的定时器会继承该事务上下文，之后每次 `configEditor.edit()` 都以 `HMR transactions cannot be nested` 被拒（插件 1.5s 对账静默失败、profile 不更新）。修法：建定时器时若 `ctx.get('hmr')?.executing?.exit` 可用，就在 `executing.exit(() => ...)` 里创建，让后续 tick 在事务外运行；没有该接口则按原样创建（兼容旧 DSH）。已加回归测试（真实 `AsyncLocalStorage` 模拟）。
+  - `cordis:group` / `agent-preset` / `configEditor.edit` / 设置页 `settings.section` 与 `plugins.item` slot / `ctx.remote` / `ctx.llm.resolveModelInfo` 仍可用；`timer` 服务改 `std:timer` 但不影响本插件（用纯 Node 定时器）。
+  - **旧 profile 残留的 preset 覆盖块会盖住 0.4 随附预设**：0.4.0-rc.1 的 standard/ptc/cordis 预设新增 `progress-updates`、`tool-subagent-control`、`tool-subagent`、`tool-subagent-fork` 并删除 `delegation`；0.3 时代 tuner 写入的 5 个 `- id: preset-xxx` 覆盖块（standard/chat/ptc/minimal/cordis）是旧结构，会阻止新插件行生效。升级后需**备份 → 删除这 5 个覆盖块 → 重启 DSH**，0.4 随附预设生效后新版插件约 1.5 秒自动重写（保留用户 70/15）。已在本机 profile `desktop` 执行并验证。
+- 上述事实来自：DSH 0.4.0-rc.1 自带 `docs/upgrade-guide/`（`v0.4.0-alpha.1/compaction-pressure-trigger`、`v0.3.0-rc.4/compaction-basic-retain-keys`、`v0.4.0-alpha.2/cordis-std-timer`）、`@deepseek-ai/dsh-compaction-basic@0.4.0-rc.1` 的 `src/config.ts` 与 `README.zh.md`、`@deepseek-ai/dsh-web-app/presets/*.patch.yml`、`@deepseek-ai/dsh-app-boot` 的 `evaluatePluginCompatibility`。
 - `0.3.0-rc.5`：相对 rc4，改动只涉及 pwsh 工具参数兼容、终端卡片显示和两个 README 示例，**未触及**压缩/预设/设置页/客户端 API；`engines.dsh` 范围包含 rc5。
 - `0.3.0-rc.4`、`0.3.0-rc.2`、`0.3.0-rc.1` 同样在范围内。
 
@@ -178,9 +186,9 @@ npm test
 
 ## 8. 设置页与用户配置（不要误改）
 
-- 插件代码默认：触发 80%、保留 16%、只勾 `standard`、无固定规则（与 DSH 原生一致）。
+- 插件代码默认：触发 80%、保留 16%、只勾 `standard`、无固定规则（DSH 0.4 原生默认是 90% / 16%；插件默认仍保持 80 / 16，不擅自改用户值）。
 - 当前手机用户保存的配置：`thresholdPercent: 70`、`retainPercent: 15`、五个预设（standard,chat,ptc,minimal,cordis），**不要动**。
-- 配置保存在 profile 的 `cordis.patch.yml` 的 `- id: compaction-ratio` 行；插件每 1.5s 把值投影到所选预设的 `compaction-basic`（`thresholdRatio` / `retainRatio` / `modelPolicies`）。
+- 配置保存在 profile 的 `cordis.patch.yml` 的 `- id: compaction-ratio` 行；插件每 1.5s 把值投影到所选预设的 `compaction-basic`（`thresholdRatio` / `retainRatio` / `retainTail: true` / `modelPolicies`；会清理 `retainTokens`、`compactionRetries`、模型级 `retainTail`）。
 - 取消勾选预设只停止更新，不回退已写入值；恢复默认需删对应预设覆盖块（`- id: preset-xxx`）并重启。
 - 设置页位置：**设置 → 压缩阈值**（侧栏 → 插件 → 压缩阈值 也有同一页）。
 - 模型窗口解析结果缓存：正常 60s、有未解析规则 10s；规则/保留比例变化或模型/设置事件时立即失效。
@@ -225,6 +233,7 @@ npm test
 
 ## 12. 版本记录（摘要）
 
+- `0.5.0`（2026-12-27）：适配 DSH `0.4.0-rc.1` —— 新触发公式与 `headroomTokens` 32768、写 `retainTail: true`、移除 `compactionRetries`、`engines.dsh` 去掉上限改为 `>=0.3.0-rc.1`、对账定时器逃出 HMR 事务上下文（否则 `configEditor.edit()` 报嵌套事务拒绝）；测试 42 项全过；本机 profile `desktop` 已删旧 preset 覆盖块并实测插件自动重写 5 个预设（70/15 + `retainTail: true` + 0.4 新插件列表，保留用户 70/15）。npm 尚未发布（电脑无 npm 凭据，待手机端或配 token 后发布）。
 - `0.4.1`（2026-12-22）：模型窗口解析缓存（60s/10s）+ 配置变化重置警告；npm 首次发布
 - `0.4.0`：改名 `dsh-compaction-tuner`、开源准备、初始 Release
 - `0.3.x`：设置页、多预设、固定 token 规则、状态反馈、缓存前修复等

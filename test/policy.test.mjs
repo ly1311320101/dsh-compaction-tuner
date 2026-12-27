@@ -42,7 +42,9 @@ test('validateRatios rejects out-of-range and inverted pairs', () => {
 test('withRatios only touches the compaction-basic leaf', () => {
   const before = definition()
   const after = withRatios(before, 70, 16)
-  assert.deepEqual(after.plugins[1].config[0].config, { thresholdRatio: 0.7, retainRatio: 0.16 })
+  assert.deepEqual(after.plugins[1].config[0].config, {
+    thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true,
+  })
   assert.deepEqual(after.plugins[0], before.plugins[0])
   assert.deepEqual(after.plugins[1].config[1], before.plugins[1].config[1])
   assert.deepEqual(after.plugins[1].config[2], before.plugins[1].config[2])
@@ -55,7 +57,7 @@ test('withRatios preserves sibling keys already on compaction-basic', () => {
   before.plugins[1].config[0].config = { headroomTokens: 16384, thresholdRatio: 0.8 }
   const after = withRatios(before, 70, 16)
   assert.deepEqual(after.plugins[1].config[0].config, {
-    headroomTokens: 16384, thresholdRatio: 0.7, retainRatio: 0.16,
+    headroomTokens: 16384, thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true,
   })
 })
 
@@ -66,9 +68,33 @@ test('matchesRatios ignores non-compaction presets', () => {
   assert.equal(matchesRatios({ id: 'chat', plugins: [{ id: 'persona' }] }, 70, 16), true)
 })
 
+test('a config without retainTail is stale and gets rewritten (DSH 0.4 retention form)', () => {
+  const legacy = definition()
+  // Exactly what 0.4.1 wrote under DSH 0.3: no retainTail, so retainRatio is inert in 0.4.
+  legacy.plugins[1].config[0].config = { thresholdRatio: 0.7, retainRatio: 0.16 }
+  assert.equal(matchesRatios(legacy, 70, 16), false)
+  const upgraded = withRatios(legacy, 70, 16)
+  assert.deepEqual(upgraded.plugins[1].config[0].config, {
+    thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true,
+  })
+  assert.equal(matchesRatios(upgraded, 70, 16), true)
+})
+
+test('withRatios removes compactionRetries (removed from compaction-basic in DSH 0.4)', () => {
+  const before = definition()
+  before.plugins[1].config[0].config = { thresholdRatio: 0.8, compactionRetries: 3 }
+  assert.equal(matchesRatios(before, 70, 16), false)
+  const after = withRatios(before, 70, 16)
+  assert.equal('compactionRetries' in after.plugins[1].config[0].config, false)
+  assert.equal(after.plugins[1].config[0].config.retainTail, true)
+})
+
 test('effectiveTriggerTokens mirrors the engine cap', () => {
+  // DSH 0.4.0-rc.1: floor(min(W * ratio, W - 32768)), the output reservation is not deducted.
   assert.equal(effectiveTriggerTokens(1048576, 70), 734003)
-  assert.equal(effectiveTriggerTokens(262144, 80, 64000), 132608)
+  assert.equal(effectiveTriggerTokens(262144, 80), 209715)
+  assert.equal(effectiveTriggerTokens(262144, 95), 229376, 'capped by W - headroomTokens')
+  assert.equal(effectiveTriggerTokens(524288, 70, 65536), 367001)
 })
 
 test('parsePresetIds splits commas and whitespace', () => {
@@ -100,6 +126,8 @@ test('buildModelPolicy reproduces the typed token count exactly', () => {
   assert.equal(built.error, undefined)
   assert.equal(built.policy.retainRatio, undefined, 'retention inherited from the global ratio')
   assert.equal(Math.floor(1048576 * built.policy.thresholdRatio), 512000)
+  assert.equal(built.effectiveTriggerTokens, 512000)
+  assert.equal(built.retainTokens, Math.floor((1048576 - 0) * 0.16))
 
   const withOwnRetain = buildModelPolicy({ ...rule, retainPercent: 10 }, 1048576, 0.16)
   assert.deepEqual(withOwnRetain.policy, {
@@ -109,23 +137,25 @@ test('buildModelPolicy reproduces the typed token count exactly', () => {
 
 test('buildModelPolicy reports the engine cap and clamps without changing exactness', () => {
   const rule = { provider: 'p', model: 'm', triggerTokens: 512000 }
-  // 512K window with a 64000-token output reservation and 65536 headroom:
-  // capacity cap = 524288 - 64000 - 65536 = 394752.
+  // DSH 0.4.0-rc.1: a 512K window with the default 32768 headroom. The 64000-token
+  // output reservation no longer lowers the trigger: cap = 524288 - 32768 = 491520.
   const built = buildModelPolicy(rule, 524288, 0.15, 64000)
   assert.equal(built.error, undefined)
   assert.equal(built.clamped, true)
-  assert.equal(built.capTokens, 394752)
-  assert.equal(built.effectiveTriggerTokens, 394752)
+  assert.equal(built.capTokens, 491520)
+  assert.equal(built.effectiveTriggerTokens, 491520)
   assert.equal(Math.floor(524288 * built.policy.thresholdRatio), 512000)
+  // The tail is still sized from the message budget W - output reservation.
+  assert.equal(built.retainTokens, Math.floor((524288 - 64000) * 0.15))
 
   const fits = buildModelPolicy({ ...rule, triggerTokens: 300000 }, 524288, 0.15, 64000)
   assert.equal(fits.clamped, false)
   assert.equal(fits.effectiveTriggerTokens, 300000)
 
-  // A retention percentage that only breaks after the capacity cap is applied:
-  // message budget = 100000, cap = 100000 - 65536 = 34464, 40% retention = 40000.
+  // A retention larger than the (headroom-capped) trigger: with a 50000-token window
+  // and the default 32768 headroom, cap = 17232 while 40% of the window is 20000.
   const tooMuchRetain = buildModelPolicy(
-    { ...rule, triggerTokens: 500000, retainPercent: 40 }, 1048576, 0.15, 948576,
+    { ...rule, triggerTokens: 25000, retainPercent: 40 }, 50000, 0.15,
   )
   assert.match(tooMuchRetain.error, /保留比例过大/)
 })
@@ -135,7 +165,10 @@ test('buildModelPolicy handles edge windows and tokens', () => {
   assert.equal(buildModelPolicy(rule, 524288, 0.15).error, undefined)
   assert.match(buildModelPolicy({ ...rule, triggerTokens: 524288 }, 524288, 0.15).error, /小于模型窗口/)
   assert.match(buildModelPolicy({ ...rule, triggerTokens: 100 }, 1, 0.15).error, /小于模型窗口|没有可用空间/)
-  assert.match(buildModelPolicy(rule, 524288, 0.15, 500000).error, /没有可用空间/)
+  // The output reservation no longer limits the trigger, but it still reduces the tail budget.
+  assert.match(buildModelPolicy(rule, 524288, 0.15, 600000).error, /扣除输出预留后没有可用空间/)
+  // A window not larger than the default headroom leaves no pressure budget.
+  assert.match(buildModelPolicy({ provider: 'p', model: 'm', triggerTokens: 100 }, 32768, 0.15).error, /扣除压缩余量后没有可用空间/)
 })
 
 test('buildModelPolicy rejects unusable rules', () => {

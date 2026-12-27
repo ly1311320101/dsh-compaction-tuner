@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- **DSH 0.4.0-rc.1 compatibility.** Followed the installed 0.4.0-rc.1 upgrade guides (v0.4.0-alpha.1/compaction-pressure-trigger, v0.3.0-rc.4/compaction-basic-retain-keys):
+  - The engine pressure trigger is now `floor(min(W × thresholdRatio, W − headroomTokens))` with default `headroomTokens = 32768`; the routed output reservation is no longer deducted. `buildModelPolicy`, the clamped status and the trigger math follow the new formula (the reservation still sizes the `retainTail` verbatim tail).
+  - Writes `retainTail: true` alongside `retainRatio`. Since DSH 0.4, `retainRatio` is ignored without it and the engine quotes recent dialogue instead. `matchesRatios` treats a config without `retainTail: true` as stale and rewrites it.
+  - Removes `compactionRetries` (removed from `compaction-basic` in DSH 0.4; unknown keys reject the config) from the top-level config and from model policies.
+- **Fixes the reconcile loop under DSH 0.4 HMR.** DSH 0.4 runs plugin reloads inside an HMR `AsyncLocalStorage` transaction. Timers created during activation inherit that context, so every later `configEditor.edit()` was rejected with "HMR transactions cannot be nested" and the plugin silently wrote nothing. The reconcile timers are now created outside the HMR transaction context (`hmr.executing.exit`) when that context is available, with the old behavior as fallback.
+- **Opened the DSH version ceiling:** `engines.dsh` is now `>=0.3.0-rc.1` (no upper bound). DSH checks ranges with `includePrerelease`, so `0.4.0-rc.1` and future versions are accepted. Peer ranges widened for the DSH 0.4 toolchain (`@deepseek-ai/cordis <4.4.0`, `@deepseek-ai/schemastery <3.22.0`).
+- Tests updated and extended (42 pass): new formula/clamp expectations, the rewritten 0.4.1-era config, `retainTail: true`, `compactionRetries` cleanup, and a HMR-transaction regression test.
+- Docs updated for the DSH 0.4 formulas/defaults; README install headings now match their commands.
+
 ## 0.4.1
 
 - Cache model-window resolution (`ctx.llm.resolveModelInfo`) between reconcile ticks: 60 seconds for a successful pass, 10 seconds while any rule is unresolved. The cache is invalidated when the rule table or global retain percentage changes, and on `llm/adapters-updated`, `llm/models-updated`, and `settings/document-updated` events.

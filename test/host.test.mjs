@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import test from 'node:test'
 
 const INSTALLED = new URL('../lib/index.js', import.meta.url).href
@@ -67,7 +68,7 @@ test('projects percentages onto the selected preset only', async () => {
   await reconcile(ctx, config)
   assert.equal(writes.length, 1)
   assert.equal(writes[0].id, 'preset-standard')
-  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16 })
+  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true })
 })
 
 test('an empty preset list manages every preset that mounts compaction', async () => {
@@ -95,7 +96,34 @@ test('apply arms the reconcile loop and projects on activation', async () => {
   mod.apply(ctx, config)
   await new Promise(resolve => setTimeout(resolve, 700))
   assert.equal(writes.length, 1)
-  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16 })
+  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true })
+  for (const cleanup of effects) cleanup?.()
+})
+
+test('apply escapes the HMR transaction context so later config edits are not rejected as nested', async () => {
+  const entries = [presetEntry('preset-standard')]
+  const { ctx, config, writes, warnings } = harness({ entries })
+  // DSH 0.4: plugin reloads run inside an HMR transaction (AsyncLocalStorage).
+  // Timers created there inherit it; configEditor.edit() then rejects with
+  // "HMR transactions cannot be nested" on every tick.
+  const executing = new AsyncLocalStorage()
+  const edit = ctx.get('configEditor').edit
+  ctx.get('configEditor').edit = async (...args) => {
+    if (executing.getStore()) throw new Error('HMR transactions cannot be nested')
+    return edit(...args)
+  }
+  const baseGet = ctx.get
+  ctx.get = name => (name === 'hmr' ? { executing } : baseGet(name))
+  const effects = []
+  ctx.effect = fn => { const cleanup = fn(); effects.push(cleanup); return () => cleanup?.() }
+  const mod = await import(`${INSTALLED}?apply=hmr`)
+  await executing.run(true, async () => {
+    mod.apply(ctx, config)
+  })
+  await new Promise(resolve => setTimeout(resolve, 700))
+  assert.equal(writes.length, 1)
+  assert.equal(warnings.length, 0)
+  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true })
   for (const cleanup of effects) cleanup?.()
 })
 
@@ -117,6 +145,7 @@ test('fixed-token rules become modelPolicies on each selected preset', async () 
     const config = write.config
     assert.equal(config.thresholdRatio, 0.7)
     assert.equal(config.retainRatio, 0.16)
+    assert.equal(config.retainTail, true)
     assert.equal(config.modelPolicies.length, 2)
     assert.equal(Math.floor(1048576 * config.modelPolicies[0].thresholdRatio), 512000)
     assert.equal('retainRatio' in config.modelPolicies[0], false)
@@ -179,9 +208,10 @@ test('a clamped rule reports its effective trigger and the engine cap', async ()
   assert.equal(writes.length, 1)
   assert.equal(Math.floor(524288 * writes[0].config.modelPolicies[0].thresholdRatio), 512000)
   assert.equal(state.rules[0].status, 'clamped')
-  assert.equal(state.rules[0].effectiveTriggerTokens, 394752)
-  assert.equal(state.rules[0].capTokens, 394752)
-  assert.ok(warnings.some(message => message.includes('394752')))
+  // DSH 0.4.0-rc.1: cap = W - default headroom 32768 = 491520 (output reservation not deducted).
+  assert.equal(state.rules[0].effectiveTriggerTokens, 491520)
+  assert.equal(state.rules[0].capTokens, 491520)
+  assert.ok(warnings.some(message => message.includes('491520')))
 })
 
 test('a model without a declared window is unresolved; other rules still apply', async () => {
@@ -225,6 +255,7 @@ test('an empty rule table removes modelPolicies and a retainTokens conflict is c
   assert.equal(writes.length, 1)
   assert.equal(writes[0].config.thresholdRatio, 0.72)
   assert.equal(writes[0].config.retainRatio, 0.15)
+  assert.equal(writes[0].config.retainTail, true)
   assert.equal('retainTokens' in writes[0].config, false)
   assert.equal('modelPolicies' in writes[0].config, false)
 })
@@ -319,7 +350,36 @@ test('extra keys on a matching model policy survive while trigger/retention are 
   assert.equal(policy.summarizationModel, 'cheap')
   assert.equal('retainTokens' in policy, false)
   assert.equal('retainRatio' in policy, false)
+  assert.equal('retainTail' in policy, false, 'inherits the global retainTail: true')
+  assert.equal(writes[0].config.retainTail, true)
   assert.equal(Math.floor(1048576 * policy.thresholdRatio), 512000)
+})
+
+test('a 0.4.1-written config is rewritten for DSH 0.4: retainTail on, compactionRetries removed', async () => {
+  const entries = [presetEntry('preset-standard')]
+  const basic = entries[0].options.config.plugins[1].config[0]
+  // Snapshot from the 0.4.1 era (DSH 0.3): no retainTail, old retry key still present.
+  basic.config = {
+    thresholdRatio: 0.7,
+    retainRatio: 0.15,
+    compactionRetries: 2,
+    modelPolicies: [{ provider: 'p', model: 'm', thresholdRatio: 0.5, compactionRetries: 2, retainTail: false }],
+  }
+  const llm = {
+    resolveModelInfo: async (provider, model) => ({
+      provider, id: model, name: model, context: { contextWindow: 1048576 }, defaultMaxTokens: 64000,
+    }),
+  }
+  const rules = JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 512000, retainPercent: 10 }])
+  const { ctx, config, state, writes } = harness({ entries, threshold: 70, retain: 15, modelRulesText: rules, llm })
+  await reconcile(ctx, config, state)
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].config.retainTail, true)
+  assert.equal('compactionRetries' in writes[0].config, false)
+  const policy = writes[0].config.modelPolicies[0]
+  assert.equal('compactionRetries' in policy, false)
+  assert.equal('retainTail' in policy, false, 'normalized to inherit the global retainTail')
+  assert.equal(policy.retainRatio, 0.1)
 })
 
 test('inactive or disabled preset rows are skipped and excluded from editablePresets', async () => {

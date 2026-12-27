@@ -6,15 +6,15 @@ A settings-page plugin for DeepSeek Harness (DSH) **automatic context compaction
 
 ## Features
 
-- **Trigger (%)** — compact when context usage reaches this share of the model window (default 80, matching DSH's native setting; 30–95).
-- **Retained tail (%)** — share of the window kept verbatim after a compaction (default 16; 4–40; must be below the trigger).
+- **Trigger (%)** — compact when context usage reaches this share of the model window (plugin default 80; DSH 0.4's native default is 90; 30–95).
+- **Retained tail (%)** — share of the window kept verbatim as the tail after a compaction (default 16; 4–40; must be below the trigger). The plugin writes `retainTail: true`: since DSH 0.4, `retainRatio` only takes effect in that form.
 - **Presets** — tick one or more presets (Standard, Chat, PTC, Minimal, Creator, plus your own). "Select all" ticks all editable presets. Default: only `standard`.
 - **Fixed trigger per model (tokens)** — give an exact `provider + model` a trigger token count (e.g. `512000` for a 1M-window model); each rule can also set its own retained percentage, or leave it blank to inherit the global value. Models without a rule keep using the global percentage.
 - **Status feedback** — the page shows each rule's host-side result: active at about X tokens, clamped by the engine to about X tokens, not applied (with a reason), or temporarily unresolved. Invalid global percentages and a corrupted rule table are also reported instead of failing silently.
 - **Automatic list refresh** — model catalog and preset list refresh on provider/model/credential/settings changes and connection reset; a Retry button appears when loading fails.
-- Values are written into the selected presets' `compaction-basic` entry as `thresholdRatio` / `retainRatio` / `modelPolicies`; all other keys and `!!js` expressions are preserved.
+- Values are written into the selected presets' `compaction-basic` entry as `thresholdRatio` / `retainRatio` / `retainTail: true` / `modelPolicies`; all other keys and `!!js` expressions are preserved.
 
-Fixed-token conversion: `thresholdRatio = (tokens + 0.5) / window`, so `floor(W × ratio)` reproduces the typed token count exactly. The window comes from `ctx.llm.resolveModelInfo(provider, model)` (cached; see How it works). If the target exceeds the engine capacity, the effective trigger is clamped to `min(tokens, W − output reservation − 65536)` and the page reports the actual trigger.
+Fixed-token conversion: `thresholdRatio = (tokens + 0.5) / window`, so `floor(W × ratio)` reproduces the typed token count exactly. The window comes from `ctx.llm.resolveModelInfo(provider, model)` (cached; see How it works). If the target exceeds the engine capacity, the effective trigger is clamped to `min(tokens, W − headroomTokens)` (DSH 0.4 default `headroomTokens = 32768`; the output reservation is no longer deducted) and the page reports the actual trigger.
 
 ## Relation to similar plugins
 
@@ -27,7 +27,7 @@ Several compaction-threshold plugins exist in the community (for example `Lixxcn
 
 ## Install
 
-Requires DSH `>=0.3.0-rc.1 <0.4.0-0`.
+Requires DSH `>=0.3.0-rc.1` (no upper bound; adapted and verified on `0.4.0-rc.1`).
 
 From GitHub:
 
@@ -44,7 +44,7 @@ dsh plugin --profile web add dsh-compaction-tuner
 From a local tarball or checkout:
 
 ```shell
-dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.4.1.tgz
+dsh plugin --profile web add /path/to/dsh-compaction-tuner-0.5.0.tgz
 # or the unpacked source directory:
 dsh plugin --profile web add /path/to/dsh-compaction-tuner
 # then restart DSH
@@ -62,7 +62,7 @@ After installation, open **Settings → Compaction thresholds** (also available 
 4. Press **Save**. The host reconciles every **1.5 s** and writes the selected presets; the page polls host status every **2.5 s** (up to about 4 s after saving).
 5. **When it takes effect:** changes apply to **new or reloaded** sessions — including old sessions restored after a DSH restart. Live sessions in the current process stay on the preset revision they started with; their subagents follow the parent's revision.
 
-Math: trigger ≈ `min(window × trigger%, window − output reservation − 65536)`, retained tail ≈ `(window − output reservation) × retained%`. With defaults **80/16**, a 1,048,576-token window triggers at about **838,860** tokens and retains about **167,772** tokens verbatim plus a summary; a 1,000,000-token window gives 800,000 / 160,000. Fixed-rule example: `512000` on a 1M window triggers at about 512k; with the default global 16%, retention is about **167,772** tokens (actually computed as `(window − output reservation) × 16%`, so slightly less).
+Math (since DSH 0.4.0-rc.1): trigger ≈ `min(window × trigger%, window − 32768)`, retained tail ≈ `(window − output reservation) × retained%`. The output reservation no longer lowers the trigger. With the plugin defaults **80/16**, a 1,048,576-token window triggers at about **838,860** tokens and retains about **167,772** tokens verbatim plus a summary; a 1,000,000-token window gives 800,000 / 160,000. Fixed-rule example: `512000` on a 1M window triggers at about 512k; with the default global 16%, retention is about **167,772** tokens (actually computed as `(window − output reservation) × 16%`, so slightly less).
 
 ## How it works (short)
 
@@ -75,8 +75,9 @@ Math: trigger ≈ `min(window × trigger%, window − output reservation − 655
 
 - Each managed preset gets a full override declaration in the profile patch. When a DSH update changes shipped presets' plugin lists, the old override still carries the old list; delete that preset's override block (`- id: preset-xxx`) and restart so the shipped definition returns, then the plugin rewrites it with the new list.
 - `modelPolicies` is owned by this plugin: it is rebuilt from the rule table (removed when empty), so handwritten policies for models not in the table are replaced. Extra keys on a matching model policy (`headroomTokens`, `summarizationModel`, …) are kept; only trigger/retention keys are managed.
-- Writing `retainRatio` removes a conflicting `retainTokens` in the same row (the engine forbids both).
-- The engine still clamps the trigger to `window − output reservation − 65536`.
+- Writing `retainRatio` removes a conflicting `retainTokens` in the same row and sets `retainTail: true` (since DSH 0.4, `retainRatio` only takes effect with `retainTail: true`; without it the engine quotes recent dialogue instead, limited by `quoteRatio` / `quoteTokens`). It also removes `compactionRetries`, which the engine no longer accepts. This plugin does not manage `quoteRatio` / `quoteTokens`.
+- The engine still clamps the trigger to `window − 32768` by default (DSH 0.4; the 0.3 formula deducted the output reservation and used 65536 headroom).
+- **Upgrading 0.4.1 → 0.5.0 / DSH 0.4:** if 0.4.1 wrote preset override blocks, DSH 0.4's shipped presets add rows such as `progress-updates` and `tool-subagent` that those old overrides lack. Delete the `- id: preset-xxx` override blocks from the profile's `cordis.patch.yml` and **restart DSH** so the 0.4 shipped presets take effect; the updated plugin then rewrites them for the 0.4 engine (with `retainTail: true`, keeping your percentages) on its next reconcile (about 1.5 s).
 - Rules match `provider + model` exactly; switching provider with the same model id needs another rule.
 - Models absent from the routed catalog can be added manually.
 - Presets the host cannot edit (for example declared in a nested Include) are marked read-only and cannot be ticked.
@@ -96,7 +97,7 @@ Three suites: `test/policy.test.mjs` (pure logic), `test/host.test.mjs` (reconci
 
 ## Uninstall
 
-Disable/remove the `compaction-ratio` row in DSH's plugin manager, or remove the dependency and bundle entry from the profile configuration. Optionally delete the written `thresholdRatio` / `retainRatio` / `modelPolicies` from each preset's `compaction-basic` to restore defaults 0.8 / 0.16.
+Disable/remove the `compaction-ratio` row in DSH's plugin manager, or remove the dependency and bundle entry from the profile configuration. Optionally delete the written `thresholdRatio` / `retainRatio` / `retainTail` / `modelPolicies` from each preset's `compaction-basic` to restore DSH 0.4's native defaults (0.9 / 0.16).
 
 ## Files
 
