@@ -8,12 +8,12 @@
 | 项目 | 地址 / 位置 |
 |---|---|
 | 插件仓库 | https://github.com/ly1311320101/dsh-compaction-tuner |
-| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （已发布 `0.5.0`） |
-| GitHub Release | https://github.com/ly1311320101/dsh-compaction-tuner/releases （`v0.5.0` 标签已推；Release 附件尚未上传，页面最新带附件的是 `v0.4.1`） |
+| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （已发布 `0.5.1`） |
+| GitHub Release | https://github.com/ly1311320101/dsh-compaction-tuner/releases （远端 `v0.5.0` 标签已推；本地 `v0.5.1` 标签与提交 `ec83f2f`/`f40934d` 待网络恢复补推；Release 附件尚未上传，页面最新带附件的是 `v0.4.1`） |
 | 插件市场条目 | `awesome-dsh-plugin/awesome-dsh-plugin` 仓库的 `data/plugins/ly1311320101__dsh-compaction-tuner.yml`（PR #25888 已合并） |
 | GitHub 账号 | `ly1311320101`（邮箱 `417905646@qq.com`） |
 | npm 账号 | `ly1311320101`（同一邮箱） |
-| 当前插件版本 | `0.5.0`（npm 已发布，已适配 DSH `0.4.0-rc.1`） |
+| 当前插件版本 | `0.5.1`（npm 已发布；同时兼容 DSH 0.3.x 与 0.4.x） |
 | 用户（手机）当前配置 | 触发 **70%**、保留 **15%**、预设：standard,chat,ptc,minimal,cordis（**不要擅自改动**；代码默认是 80/16） |
 
 ## 1. 账号与凭据（只写在设备上，不进仓库）
@@ -100,7 +100,7 @@ npm test
    ```shell
    node --check lib/index.js && node --check lib/client.js && node --check lib/policy.js
    ```
-4. 跑测试：`npm test`（当前 16 + 21 + 5 = 42 项，新增测试后数量会变；必须全部通过）
+4. 跑测试：`npm test`（当前 19 + 24 + 5 = 48 项，新增测试后数量会变；必须全部通过）
 5. 需要的话在 DSH 里刷新页面/重启验证
 6. 提交并推送：
    ```shell
@@ -233,7 +233,8 @@ npm test
 
 ## 12. 版本记录（摘要）
 
-- `0.5.0`（2026-12-27）：适配 DSH `0.4.0-rc.1` —— 新触发公式与 `headroomTokens` 32768、写 `retainTail: true`、移除 `compactionRetries`、`engines.dsh` 去掉上限改为 `>=0.3.0-rc.1`、对账定时器逃出 HMR 事务上下文（否则 `configEditor.edit()` 报嵌套事务拒绝）；测试 42 项全过；本机 profile `desktop` 已删旧 preset 覆盖块并实测插件自动重写 5 个预设（70/15 + `retainTail: true` + 0.4 新插件列表，保留用户 70/15）。**已发布 npm `0.5.0`**；GitHub `main` 已推到 `786dadc`、标签 `v0.5.0` 已推；电脑端已切回 npm 来源 `0.5.0`。
+- `0.5.1`（2026-12-27）：修复 0.5.0 在 DSH 0.3 上写 `retainTail`（0.3 会以 `unknown key` 拒绝）的问题 —— 运行时检测 DSH 版本（`profileContext.runtimeVersion`，回退读安装的 `@deepseek-ai/dsh` 版本）：0.4.0-alpha.1+ 写新键/新公式（headroom 32768、触发不扣输出预留、移除 `compactionRetries`）；0.3.x 写老键/老公式（无 `retainTail`、保留 `compactionRetries`、headroom 65536、触发扣输出预留）。`engineModeOf()` + 旧版策略测试，`npm test` 48 项全过。**已发布 npm `0.5.1`（latest）**；本机 DSH 0.4 实测走 0.4 模式、70/15 与 `retainTail` 保持；DSH 0.3 侧按 `0.3.0-rc.5` 发布包核对过键集与默认值（未实机跑 0.3）。GitHub 本地提交 `f40934d` + 标签 `v0.5.1` 尚未推上去（github.com 连接抽风；远端 main 仍 `786dadc`）。
+- `0.5.0`（2026-12-27）：适配 DSH `0.4.0-rc.1` —— 新触发公式与 `headroomTokens` 32768、写 `retainTail: true`、移除 `compactionRetries`、`engines.dsh` 去掉上限改为 `>=0.3.0-rc.1`、对账定时器逃出 HMR 事务上下文（否则 `configEditor.edit()` 报嵌套事务拒绝）；测试 42 项全过；本机 profile `desktop` 已删旧 preset 覆盖块并实测插件自动重写 5 个预设（70/15 + `retainTail: true` + 0.4 新插件列表，保留用户 70/15）。**已发布 npm `0.5.0`**；GitHub `main` 已推到 `786dadc`、标签 `v0.5.0` 已推；电脑端已切回 npm 来源 `0.5.0`。**注意：0.5.0 在 DSH 0.3 上不可用，0.3 用户请升级到 0.5.1。**
 - `0.4.1`（2026-12-22）：模型窗口解析缓存（60s/10s）+ 配置变化重置警告；npm 首次发布
 - `0.4.0`：改名 `dsh-compaction-tuner`、开源准备、初始 Release
 - `0.3.x`：设置页、多预设、固定 token 规则、状态反馈、缓存前修复等
