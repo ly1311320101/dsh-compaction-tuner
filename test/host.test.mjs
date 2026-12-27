@@ -33,7 +33,10 @@ function presetEntry(id) {
   }
 }
 
-function harness({ threshold = 70, retain = 16, presetsText = 'standard', modelRulesText = '[]', entries, llm }) {
+function harness({
+  threshold = 70, retain = 16, presetsText = 'standard', modelRulesText = '[]', entries, llm,
+  runtimeVersion = '0.4.0-rc.1',
+}) {
   const writes = []
   const warnings = []
   const own = { options: { id: 'compaction-ratio', name: 'dsh-compaction-tuner', config: {} } }
@@ -47,7 +50,12 @@ function harness({ threshold = 70, retain = 16, presetsText = 'standard', modelR
     },
   }
   const ctx = {
-    get: name => (name === 'configEditor' ? editor : name === 'llm' ? llm : undefined),
+    get: (name) => {
+      if (name === 'configEditor') return editor
+      if (name === 'llm') return llm
+      if (name === 'profileContext') return runtimeVersion === undefined ? undefined : { runtimeVersion }
+      return undefined
+    },
     inject: () => {},
     fiber: { entry: own },
     logger: { warn: message => warnings.push(message) },
@@ -69,6 +77,52 @@ test('projects percentages onto the selected preset only', async () => {
   assert.equal(writes.length, 1)
   assert.equal(writes[0].id, 'preset-standard')
   assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true })
+})
+
+test('DSH 0.3 gets the legacy config keys and keeps its compactionRetries', async () => {
+  const entries = [presetEntry('preset-standard')]
+  entries[0].options.config.plugins[1].config[0].config = {
+    thresholdRatio: 0.8, compactionRetries: 3, retainTokens: 5000,
+  }
+  const { ctx, config, state, writes } = harness({ entries, runtimeVersion: '0.3.0-rc.5' })
+  await reconcile(ctx, config, state)
+  assert.equal(state.engineMode, 'legacy')
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].config, {
+    thresholdRatio: 0.7, retainRatio: 0.16, compactionRetries: 3,
+  })
+  assert.equal('retainTail' in writes[0].config, false)
+  await reconcile(ctx, config, state)
+  assert.equal(writes.length, 1, 'legacy config matches after the first rewrite')
+})
+
+test('a 0.4-written config is downgraded for DSH 0.3 so retainTail does not break its loader', async () => {
+  const entries = [presetEntry('preset-standard')]
+  entries[0].options.config.plugins[1].config[0].config = {
+    thresholdRatio: 0.7, retainRatio: 0.16, retainTail: true,
+  }
+  const { ctx, config, writes } = harness({ entries, runtimeVersion: '0.3.0-rc.1' })
+  await reconcile(ctx, config)
+  assert.equal(writes.length, 1)
+  assert.deepEqual(writes[0].config, { thresholdRatio: 0.7, retainRatio: 0.16 })
+})
+
+test('fixed-token rules on DSH 0.3 use the legacy output-reserved cap', async () => {
+  const entries = [presetEntry('preset-standard')]
+  const llm = {
+    resolveModelInfo: async (provider, model) => ({
+      provider, id: model, name: model, context: { contextWindow: 1048576 }, defaultMaxTokens: 256000,
+    }),
+  }
+  const rules = JSON.stringify([{ provider: 'p', model: 'm', triggerTokens: 900000 }])
+  const { ctx, config, state, writes } = harness({ entries, modelRulesText: rules, llm, runtimeVersion: '0.3.0-rc.5' })
+  await reconcile(ctx, config, state)
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].config.retainTail, undefined)
+  assert.equal(state.rules[0].status, 'clamped')
+  // 1048576 - 256000 - 65536 = 727040
+  assert.equal(state.rules[0].effectiveTriggerTokens, 727040)
+  assert.equal(state.rules[0].capTokens, 727040)
 })
 
 test('an empty preset list manages every preset that mounts compaction', async () => {

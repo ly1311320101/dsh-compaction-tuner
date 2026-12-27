@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  buildModelPolicy, effectiveTriggerTokens, hasCompaction, matchesRatios, parseModelRules,
-  parseModelRulesStrict, parsePresetIds, validateRatios, withRatios,
+  ENGINE_LEGACY, ENGINE_MODERN, buildModelPolicy, effectiveTriggerTokens, engineModeOf, hasCompaction,
+  matchesRatios, parseModelRules, parseModelRulesStrict, parsePresetIds, validateRatios, withRatios,
 } from '../lib/policy.js'
 
 /** A miniature preset definition shaped like the shipped standard preset. */
@@ -39,6 +39,16 @@ test('validateRatios rejects out-of-range and inverted pairs', () => {
   assert.match(validateRatios(Number.NaN, 16), /数字/)
 })
 
+test('engineModeOf maps DSH 0.3 to legacy and DSH 0.4+ to modern', () => {
+  assert.equal(engineModeOf('0.3.0-rc.1'), ENGINE_LEGACY)
+  assert.equal(engineModeOf('0.3.0-rc.5'), ENGINE_LEGACY)
+  assert.equal(engineModeOf('0.4.0-alpha.1'), ENGINE_MODERN)
+  assert.equal(engineModeOf('0.4.0-rc.1'), ENGINE_MODERN)
+  assert.equal(engineModeOf('1.0.0-rc.1'), ENGINE_MODERN)
+  assert.equal(engineModeOf('unknown'), undefined)
+  assert.equal(engineModeOf(undefined), undefined)
+})
+
 test('withRatios only touches the compaction-basic leaf', () => {
   const before = definition()
   const after = withRatios(before, 70, 16)
@@ -52,6 +62,24 @@ test('withRatios only touches the compaction-basic leaf', () => {
   assert.deepEqual(before, definition(), 'input is not mutated')
 })
 
+test('legacy DSH 0.3 mode keeps compactionRetries and never writes retainTail', () => {
+  const before = definition()
+  before.plugins[1].config[0].config = { thresholdRatio: 0.8, compactionRetries: 3, retainTokens: 123 }
+  const after = withRatios(before, 70, 15, [], ENGINE_LEGACY)
+  assert.deepEqual(after.plugins[1].config[0].config, {
+    thresholdRatio: 0.7, retainRatio: 0.15, compactionRetries: 3,
+  })
+  assert.equal(matchesRatios(after, 70, 15, [], ENGINE_LEGACY), true)
+  assert.equal(matchesRatios(after, 70, 15, [], ENGINE_MODERN), false, 'modern 0.4 needs retainTail')
+
+  // A config written by 0.5.0 on DSH 0.4 must be downgraded before running on 0.3.
+  const modern = definition()
+  modern.plugins[1].config[0].config = { thresholdRatio: 0.7, retainRatio: 0.15, retainTail: true }
+  assert.equal(matchesRatios(modern, 70, 15, [], ENGINE_LEGACY), false)
+  assert.deepEqual(withRatios(modern, 70, 15, [], ENGINE_LEGACY).plugins[1].config[0].config, {
+    thresholdRatio: 0.7, retainRatio: 0.15,
+  })
+})
 test('withRatios preserves sibling keys already on compaction-basic', () => {
   const before = definition()
   before.plugins[1].config[0].config = { headroomTokens: 16384, thresholdRatio: 0.8 }
@@ -95,6 +123,9 @@ test('effectiveTriggerTokens mirrors the engine cap', () => {
   assert.equal(effectiveTriggerTokens(262144, 80), 209715)
   assert.equal(effectiveTriggerTokens(262144, 95), 229376, 'capped by W - headroomTokens')
   assert.equal(effectiveTriggerTokens(524288, 70, 65536), 367001)
+  // DSH 0.3: floor(min(W * ratio, W - reserved - 65536)).
+  assert.equal(effectiveTriggerTokens(1048576, 70, undefined, ENGINE_LEGACY, 256000), 727040)
+  assert.equal(effectiveTriggerTokens(1048576, 70, undefined, ENGINE_MODERN, 256000), 734003)
 })
 
 test('parsePresetIds splits commas and whitespace', () => {
@@ -158,6 +189,21 @@ test('buildModelPolicy reports the engine cap and clamps without changing exactn
     { ...rule, triggerTokens: 25000, retainPercent: 40 }, 50000, 0.15,
   )
   assert.match(tooMuchRetain.error, /保留比例过大/)
+})
+
+test('buildModelPolicy mirrors the legacy DSH 0.3 cap and headroom', () => {
+  const rule = { provider: 'p', model: 'm', triggerTokens: 512000 }
+  const legacy = buildModelPolicy(rule, 524288, 0.15, 64000, undefined, ENGINE_LEGACY)
+  assert.equal(legacy.error, undefined)
+  // DSH 0.3: cap = W - reserved - 65536 = 394752.
+  assert.equal(legacy.capTokens, 394752)
+  assert.equal(legacy.effectiveTriggerTokens, 394752)
+  assert.equal(legacy.clamped, true)
+  assert.equal(legacy.retainTokens, Math.floor((524288 - 64000) * 0.15))
+  const modern = buildModelPolicy(rule, 524288, 0.15, 64000)
+  assert.equal(modern.capTokens, 491520, '0.4 does not deduct the output reservation')
+  // Legacy mode uses its own error text when headroom exhausts the window.
+  assert.match(buildModelPolicy({ provider: 'p', model: 'm', triggerTokens: 100 }, 65536, 0.15, 0, undefined, ENGINE_LEGACY).error, /扣除输出预留与压缩余量/)
 })
 
 test('buildModelPolicy handles edge windows and tokens', () => {

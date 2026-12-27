@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.1
+
+- **Restored DSH 0.3.x compatibility.** 0.5.0 wrote 0.4-only keys (`retainTail: true`, removed `compactionRetries`), which DSH 0.3's `compaction-basic` rejects (`unknown key`). The plugin now detects the running DSH release (`profileContext.runtimeVersion`, with a fallback to the installed `@deepseek-ai/dsh` version):
+  - **DSH 0.4.0-alpha.1+**: writes `retainTail: true`, removes `compactionRetries`, uses `floor(min(W × ratio, W − headroomTokens))` with default headroom 32768 (output reservation not deducted).
+  - **DSH 0.3.x**: keeps the pre-0.4 shape (`retainRatio` without `retainTail`, preserves `compactionRetries`, removes `retainTokens`), uses `floor(min(W × ratio, W − reserved − headroomTokens))` with default headroom 65536.
+  - A 0.4-written config (`retainTail: true`) is rewritten to the 0.3-compatible form when running on 0.3.
+- Added `engineModeOf()` and legacy-mode policy tests; `npm test` is 48 pass (19 policy + 24 host + 5 client).
+- Note: do not run `dsh-compaction-tuner@0.5.0` on DSH 0.3.x; upgrade to 0.5.1.
+
 ## 0.5.0
 
 - **DSH 0.4.0-rc.1 compatibility.** Followed the installed 0.4.0-rc.1 upgrade guides (v0.4.0-alpha.1/compaction-pressure-trigger, v0.3.0-rc.4/compaction-basic-retain-keys):
