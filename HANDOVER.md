@@ -8,12 +8,12 @@
 | 项目 | 地址 / 位置 |
 |---|---|
 | 插件仓库 | https://github.com/ly1311320101/dsh-compaction-tuner |
-| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （已发布 `0.4.1`；`0.5.0` 待发布） |
-| GitHub Release | https://github.com/ly1311320101/dsh-compaction-tuner/releases （`v0.4.1` 带安装包） |
+| npm 包 | https://www.npmjs.com/package/dsh-compaction-tuner （已发布 `0.5.0`） |
+| GitHub Release | https://github.com/ly1311320101/dsh-compaction-tuner/releases （`v0.5.0` 标签已推；Release 附件尚未上传，页面最新带附件的是 `v0.4.1`） |
 | 插件市场条目 | `awesome-dsh-plugin/awesome-dsh-plugin` 仓库的 `data/plugins/ly1311320101__dsh-compaction-tuner.yml`（PR #25888 已合并） |
 | GitHub 账号 | `ly1311320101`（邮箱 `417905646@qq.com`） |
 | npm 账号 | `ly1311320101`（同一邮箱） |
-| 当前插件版本 | `0.5.0`（本地开发版，已适配 DSH `0.4.0-rc.1`；npm 最新仍是 `0.4.1`） |
+| 当前插件版本 | `0.5.0`（npm 已发布，已适配 DSH `0.4.0-rc.1`） |
 | 用户（手机）当前配置 | 触发 **70%**、保留 **15%**、预设：standard,chat,ptc,minimal,cordis（**不要擅自改动**；代码默认是 80/16） |
 
 ## 1. 账号与凭据（只写在设备上，不进仓库）
@@ -23,7 +23,7 @@
   - GitHub SSH 私钥：`~/.ssh/id_ed25519`（GitHub 上公钥名 `dsh-phone`）
   - npm 凭据：`~/.npmrc` 里的 `_authToken`（granular access token，Read and write + bypass 2FA，90 天有效期；创建于 2026-12-22，约 **2027-03-22** 到期）
   - 凭据文件权限保持 600；不要打印出来。
-- **电脑**：需要自己准备对应凭据——`git` 用 SSH 或 HTTPS + token；`npm login` 登录（发布时需 2FA 验证码），或按下面方法创建一个新的 granular token。
+- **电脑**（2026-12-27 已就绪）：GitHub 用 fine-grained token `dsh-pc-push`（All repositories + Contents Read/Write，2027-03-27 到期；仓库 `credential.helper=manager`，凭据存 Windows 凭据管理器 `git:https://github.com`）；npm 用 granular token 写进 `C:\Users\Administrator\.npmrc` 的 `//registry.npmjs.org/:_authToken=...` 行（`npm whoami --registry=https://registry.npmjs.org` → `ly1311320101`）。电脑全局 npm registry 仍是 npmmirror，发布时必须加 `--registry=https://registry.npmjs.org`。
 - **新建 npm token**：https://www.npmjs.com/settings/ly1311320101/tokens → Generate New Token → Granular Access Token
   - Bypass two-factor authentication (2FA)：勾上
   - Packages and scopes → Permissions：**Read and write (publish and stage)**
@@ -233,7 +233,7 @@ npm test
 
 ## 12. 版本记录（摘要）
 
-- `0.5.0`（2026-12-27）：适配 DSH `0.4.0-rc.1` —— 新触发公式与 `headroomTokens` 32768、写 `retainTail: true`、移除 `compactionRetries`、`engines.dsh` 去掉上限改为 `>=0.3.0-rc.1`、对账定时器逃出 HMR 事务上下文（否则 `configEditor.edit()` 报嵌套事务拒绝）；测试 42 项全过；本机 profile `desktop` 已删旧 preset 覆盖块并实测插件自动重写 5 个预设（70/15 + `retainTail: true` + 0.4 新插件列表，保留用户 70/15）。npm 尚未发布（电脑无 npm 凭据，待手机端或配 token 后发布）。
+- `0.5.0`（2026-12-27）：适配 DSH `0.4.0-rc.1` —— 新触发公式与 `headroomTokens` 32768、写 `retainTail: true`、移除 `compactionRetries`、`engines.dsh` 去掉上限改为 `>=0.3.0-rc.1`、对账定时器逃出 HMR 事务上下文（否则 `configEditor.edit()` 报嵌套事务拒绝）；测试 42 项全过；本机 profile `desktop` 已删旧 preset 覆盖块并实测插件自动重写 5 个预设（70/15 + `retainTail: true` + 0.4 新插件列表，保留用户 70/15）。**已发布 npm `0.5.0`**；GitHub `main` 已推到 `786dadc`、标签 `v0.5.0` 已推；电脑端已切回 npm 来源 `0.5.0`。
 - `0.4.1`（2026-12-22）：模型窗口解析缓存（60s/10s）+ 配置变化重置警告；npm 首次发布
 - `0.4.0`：改名 `dsh-compaction-tuner`、开源准备、初始 Release
 - `0.3.x`：设置页、多预设、固定 token 规则、状态反馈、缓存前修复等
