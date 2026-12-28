@@ -114,6 +114,7 @@ npm test
 
 1. `git pull`，确认 `git status` 干净
 2. 改 `package.json` 的 `version`（如 `0.4.1` → `0.4.2`），在 `CHANGELOG.md` 顶部加一节
+   - **不要给 `engines.dsh` 加回上限**：保持 `>=0.3.0-rc.1`（不设上限），否则 DSH 更新大版本后插件会被立刻判为「不支持」，得等市场索引同步；兼容性靠运行时版本自适应，不靠版本上限
 3. `npm test` 全部通过
 4. 提交并打标签推送：
    ```shell
